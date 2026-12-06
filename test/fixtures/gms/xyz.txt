@@ -1,0 +1,2 @@
+bottomleft_x, bottomleft_y, bottomleft_z, size_x, size_y, size_z
+311500.0, 2722500.0, -20.0, 100, 100, 1

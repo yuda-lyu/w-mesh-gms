@@ -2,10 +2,10 @@ import fs from 'fs'
 import wmg from './src/WMeshGms.mjs'
 
 
-let fpXyz = './_mesh/YiLan_xyz.txt'
-let fpTop = './_mesh/YiLan_top.txt'
-let fpBot = './_mesh/YiLan_bot.txt'
-let fpMat = './_mesh/YiLan_mat.txt'
+let fpXyz = './_mesh/sample_xyz.txt'
+let fpTop = './_mesh/sample_top.txt'
+let fpBot = './_mesh/sample_bot.txt'
+let fpMat = './_mesh/sample_mat.txt'
 let fpOut = './_mesh/mesh.json'
 
 console.log('reading...')
