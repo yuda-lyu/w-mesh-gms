@@ -140,7 +140,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WMeshGms.mjs.html">WMeshGms.mjs</a>, <a href="WMeshGms.mjs.html#line567">line 567</a>
+        <a href="WMeshGms.mjs.html">WMeshGms.mjs</a>, <a href="WMeshGms.mjs.html#line841">line 841</a>
     </li></ul></dd>
     
 
@@ -191,7 +191,10 @@
 
     <h5 class="h5-examples">Example</h5>
     
-    <pre class="prettyprint"><code>import wmg from 'w-mesh-gms'wmg.readGmswmg.writeGms</code></pre>
+    <pre class="prettyprint"><code>import wmg from 'w-mesh-gms'
+
+wmg.readGms
+wmg.writeGms</code></pre>
 
 
 
@@ -206,7 +209,7 @@
 
     
 
-    <h4 class="name" id="readGms"><span class="type-signature type-signature-async">(async) </span>readGms<span class="signature">(fp)</span><span class="type-signature"> &rarr; {Promise}</span></h4>
+    <h4 class="name" id="readGms"><span class="type-signature type-signature-async">(async) </span>readGms<span class="signature">(fpXyz, fpTop, fpBot, fpMat)</span><span class="type-signature"> &rarr; {Promise}</span></h4>
 
     
 
@@ -216,13 +219,23 @@
 <dl class="details">
     
     <dt class="tag-description">Description:</dt>
-    <dd class="tag-description"><ul class="dummy"><li><p>讀取GMS的ASCII檔</p></li></ul></dd>
+    <dd class="tag-description"><ul class="dummy"><li><p>讀取GMS的ASCII檔</p>
+<p>各檔之第一個非空白行為標題列(不採用)，其後各非空白行依逗號分欄，各數值欄之前後空白不影響，欄數多於所需者多出之欄不採用。
+xyz檔只採用標題後第一列(bottomleft_x, bottomleft_y, bottomleft_z, size_x, size_y, size_z，共6欄)；
+top、bot檔各列為no, id, k, i, j, f, Active(共7欄，f為頂或底之高程，Active只收0或1)；mat檔各列為no, id, k, i, j, f(共6欄，f為材料編號)；
+id、k、i、j、f(mat)、Active須為整數，f(top、bot)與xyz各欄須為有效數字，有效數字之寫法同wsemi之isenum(十進位，可帶正負號與科學記號，轉換後須為有限數)。
+非作用格以Active為0表示(其top、bot仍為有效數值)，空白、'-'、'NP'、缺欄、'Infinity'、'0x10'等皆非合法之缺值表示，不會被當成0，而是以錯誤回報。
+top、bot檔須對mat檔之每個id皆有一列(mat檔之格子於top或bot缺列時以錯誤回報，不補0)；top、bot內多出之id(mat沒有者)不採用，也不是錯誤。
+各檔(xyz、top、bot、mat)皆須至少有一列數據，只有標題列或為空者以錯誤回報(不回傳空網格)。
+矛盾或失控之輸入以錯誤回報(不擇一採用、不靜默覆寫)：同檔內id重複(以轉換後之整數比對，'11'與'11.0'為同一id)、mat內(i, j, k)重複、top或bot與mat之同id其i、j、k不同、top與bot之同id其Active不同、mat之i、j、k各自由最小至最大所張成之格數超過16777216(2^24，約為真實樣本3,943,100格之4.3倍)；
+檢查順序為檔案內容(依xyz、top、bot、mat之序，同檔依列序)、mat之索引範圍、逐id之核對(缺列、位置、Active)，同時有多處矛盾時只回報先檢出之一處。
+錯誤訊息只含參數名、檔案內行號與欄名(行號含空白行)，不含檔案內之值與路徑，格式如: invalid fpTop line 5 column f: must be a valid number。</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WMeshGms.mjs.html">WMeshGms.mjs</a>, <a href="WMeshGms.mjs.html#line124">line 124</a>
+        <a href="WMeshGms.mjs.html">WMeshGms.mjs</a>, <a href="WMeshGms.mjs.html#line286">line 286</a>
     </li></ul></dd>
     
 
@@ -269,7 +282,18 @@
 
     <h5 class="h5-examples">Example</h5>
     
-    <pre class="prettyprint"><code>let fpXyz = './_mesh/YiLan_xyz.txt'let fpTop = './_mesh/YiLan_top.txt'let fpBot = './_mesh/YiLan_bot.txt'let fpMat = './_mesh/YiLan_mat.txt'wmg.readGms(fpXyz, fpTop, fpBot, fpMat)    .then((res) => {        console.log(res)        console.log('finish.')    })    .catch((err) => {        console.log(err)    })</code></pre>
+    <pre class="prettyprint"><code>let fpXyz = './_mesh/sample_xyz.txt'
+let fpTop = './_mesh/sample_top.txt'
+let fpBot = './_mesh/sample_bot.txt'
+let fpMat = './_mesh/sample_mat.txt'
+wmg.readGms(fpXyz, fpTop, fpBot, fpMat)
+    .then((res) => {
+        console.log(res)
+        console.log('finish.')
+    })
+    .catch((err) => {
+        console.log(err)
+    })</code></pre>
 
 
 
@@ -299,7 +323,7 @@
 
         <tr>
             
-                <td class="name"><code>fp</code></td>
+                <td class="name"><code>fpXyz</code></td>
             
 
             <td class="type">
@@ -316,7 +340,79 @@
 
             
 
-            <td class="description last"><p>輸入檔案位置字串</p></td>
+            <td class="description last"><p>輸入xyz檔案位置字串</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>fpTop</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>輸入top檔案位置字串</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>fpBot</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>輸入bot檔案位置字串</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>fpMat</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>輸入mat檔案位置字串</p></td>
         </tr>
 
     
@@ -342,7 +438,7 @@
 
         
 <div class="param-desc">
-    <p>回傳Promise，resolve回傳ltdt(各數據列為物件陣列)，reject回傳錯誤訊息</p>
+    <p>回傳Promise，resolve回傳{ nodes, eles }(各為物件陣列)，reject回傳Error物件(檔案路徑無效、檔案無法讀取或內容無效時)</p>
 </div>
 
 
@@ -379,13 +475,24 @@
 <dl class="details">
     
     <dt class="tag-description">Description:</dt>
-    <dd class="tag-description"><ul class="dummy"><li><p>輸出數據至GMS檔案</p></li></ul></dd>
+    <dd class="tag-description"><ul class="dummy"><li><p>輸出數據至GMS檔案</p>
+<p>全部數據檢查通過後才寫檔(任一孔或任一層無效時，不會建立或改動fpOut)。
+整檔取代：先寫入同資料夾之暫存檔(檔名為「輸出檔名.識別.tmp」，由wsemi fsWriteTextAtomic建立)，完整寫完才取代fpOut，寫入失敗或取代失敗則清除暫存檔，fpOut維持原狀(原內容或不存在)，不留半份檔案。
+fpOut之上層資料夾須已存在(不自動建立)，fpOut為既存之資料夾時以'can not write fpOut (EISDIR)'回報；fpOut為連結(符號連結、junction)或特殊項目時不經之寫入亦不取代，以'invalid fpOut: must be a file or not exist'回報。
+每孔n層輸出n+1列，第n+1列(孔底)之depth取最末層之結束深度，其SoilID、HGUID、HorizonID沿用最末層(與下列舊版格式註解範例之孔底列HorizonID為0不同)。
+孔號id須為非空字串或有效數字，且不可含逗號、雙引號與控制字元(含換行與tab)，這些字元會使以逗號分欄之列錯欄(本函數寫出時不加引號)，故拒絕；缺漏(undefined、null、空字串)時以該孔於cols之索引代替。
+x、y、z與各層之depthStart、depthEnd須為有效數字(十進位，可帶正負號與科學記號，轉換後須為有限數，'Infinity'、'0x10'、空白與記號字串皆無效)，且z - depthStart與z - depthEnd須仍為有限數。
+各層之mat與type缺漏(undefined)時為0，有給者須為整數；寫出之SoilID與HGUID取mat，HorizonID取type。
+外部處理分層opt.funProcLayers回傳值須為非空陣列，其各元素須為物件並含name、X、Y、depthStart、depthEnd、SoilID、HGUID、HorizonID(要求同上，數值或數字字串皆可，寫出時以轉換後之數值為準)，
+忘記return、回傳空陣列或回傳非陣列者皆拒絕(否則該孔會整個消失且回報成功)。
+opt須為一般物件(未給或null視為{})；opt.funProcLayers決定寫出哪些資料，給了而非函數即拒絕('invalid opt.funProcLayers: must be a function'，空字串、0、false、{}等亦然)，不視為未給；opt非一般物件(陣列、字串、數字等)或不可讀者拒絕('invalid opt: must be a readable object')；opt.funProcLayers為undefined或null視為未給。
+錯誤訊息只含參數名與索引，不含輸入值與路徑，格式如: invalid mnes[0].cols[2].layers[1].depthStart: must be a valid number。</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WMeshGms.mjs.html">WMeshGms.mjs</a>, <a href="WMeshGms.mjs.html#line467">line 467</a>
+        <a href="WMeshGms.mjs.html">WMeshGms.mjs</a>, <a href="WMeshGms.mjs.html#line722">line 722</a>
     </li></ul></dd>
     
 
@@ -432,7 +539,18 @@
 
     <h5 class="h5-examples">Example</h5>
     
-    <pre class="prettyprint"><code>let name = 'abc'let cols = [...]let fpOut = '{path of file}'console.log('writing...')writeGms({ name, cols }, fpOut)    .then((r) => {        console.log('finish.')    })    .catch((err) => {        console.log(err)    })</code></pre>
+    <pre class="prettyprint"><code>let name = 'abc'
+let cols = [...]
+let fpOut = '{path of file}'
+
+console.log('writing...')
+writeGms({ name, cols }, fpOut)
+    .then((r) => {
+        console.log('finish.')
+    })
+    .catch((err) => {
+        console.log(err)
+    })</code></pre>
 
 
 
@@ -637,7 +755,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入交由外部處理分層函數，輸入當前layers並須回傳layers，例如可通過mergeByDepthStartEnd進行同質合併，預設null</p></td>
+            <td class="description last"><p>輸入交由外部處理分層函數，輸入當前layers並須回傳layers(非空陣列，可為Promise)，例如可通過mergeByDepthStartEnd進行同質合併，給了而非函數即拒絕，預設null</p></td>
         </tr>
 
     
@@ -670,7 +788,7 @@
 
         
 <div class="param-desc">
-    <p>回傳Promise，resolve回傳成功訊息，reject回傳錯誤訊息</p>
+    <p>回傳Promise，resolve回傳null，reject回傳Error物件(輸入無效或檔案無法寫入時)</p>
 </div>
 
 
@@ -712,7 +830,7 @@
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sat Dec 05 2026 16:09:40 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Mon Dec 07 2026 00:15:44 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
