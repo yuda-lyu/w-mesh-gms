@@ -1,12 +1,13 @@
 {
   "name": "w-mesh-gms",
-  "version": "1.0.84",
+  "version": "1.0.85",
+  "description": "讀取GMS網格ASCII檔與輸出GMS鑽孔分層檔之工具",
   "main": "dist/w-mesh-gms.umd.js",
   "dependencies": {
-    "wsemi": "^1.9.106"
+    "wsemi": "^1.9.107"
   },
   "devDependencies": {
-    "w-package-tools": "^1.1.36"
+    "w-package-tools": "^1.1.37"
   },
   "scripts": {
     "test": "mocha --parallel \"test/*.test.mjs\" --timeout 180000",
@@ -20,7 +21,12 @@
     "package",
     "tool",
     "gms",
-    "nodejs"
+    "nodejs",
+    "mesh",
+    "網格",
+    "borehole",
+    "鑽孔分層",
+    "地質模型"
   ],
   "author": "yuda-lyu(semisphere)",
   "license": "MIT"
