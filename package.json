@@ -1,10 +1,10 @@
 {
   "name": "w-mesh-gms",
-  "version": "1.0.88",
+  "version": "1.0.89",
   "description": "讀取GMS網格ASCII檔與輸出GMS鑽孔分層檔之工具",
   "main": "dist/w-mesh-gms.umd.js",
   "dependencies": {
-    "wsemi": "^1.9.110"
+    "wsemi": "^1.9.111"
   },
   "devDependencies": {
     "w-package-tools": "^1.1.40"
