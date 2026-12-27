@@ -14,6 +14,7 @@ import ispm from 'wsemi/src/ispm.mjs'
 import chkPath from 'wsemi/src/chkPath.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
 import getDiagBriefErr from 'wsemi/src/getDiagBriefErr.mjs'
+import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import fsWriteTextAtomic from 'wsemi/src/fsWriteTextAtomic.mjs'
 import pmSeries from 'wsemi/src/pmSeries.mjs'
 
@@ -689,6 +690,7 @@ async function writeParseCols(cols, funProcLayers, nameMne) {
  * 全部數據檢查通過後才寫檔(任一孔或任一層無效時，不會建立或改動fpOut)。
  * 整檔取代：先寫入同資料夾之暫存檔(檔名為「輸出檔名.識別.tmp」，由wsemi fsWriteTextAtomic建立)，完整寫完才取代fpOut，寫入失敗或取代失敗則清除暫存檔，fpOut維持原狀(原內容或不存在)，不留半份檔案。
  * fpOut之上層資料夾須已存在(不自動建立)，fpOut為既存之資料夾時以'can not write fpOut (EISDIR)'回報；fpOut為連結(符號連結、junction)或特殊項目時不經之寫入亦不取代，以'invalid fpOut: must be a file or not exist'回報。
+ * Windows上，fpOut之檔名不得以點或半形空白結尾，亦不得為不帶副檔名之保留名(如nul、con)，以'invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space'回報。
  * 每孔n層輸出n+1列，第n+1列(孔底)之depth取最末層之結束深度，其SoilID、HGUID、HorizonID沿用最末層(與下列舊版格式註解範例之孔底列HorizonID為0不同)。
  * 孔號id須為非空字串或有效數字，且不可含逗號、雙引號與控制字元(含換行與tab)，這些字元會使以逗號分欄之列錯欄(本函數寫出時不加引號)，故拒絕；缺漏(undefined、null、空字串)時以該孔於cols之索引代替。
  * x、y、z與各層之depthStart、depthEnd須為有效數字(十進位，可帶正負號與科學記號，轉換後須為有限數，'Infinity'、'0x10'、空白與記號字串皆無效)，且z - depthStart與z - depthEnd須仍為有限數。
@@ -816,9 +818,10 @@ async function writeGms(mnes, fpOut, opt = {}) {
     //整檔取代: 內容先寫入同資料夾之暫存檔, 完整寫完才取代fpOut, 失敗時fpOut維持原狀(原內容或不存在)且不留暫存檔
     let r = fsWriteTextAtomic(fpOut, ct)
     if (r.error) {
-        //fpOut為連結或特殊項目(不經之寫入亦不取代)、受保護路徑者: wsemi之固定詞彙(不帶輸入值), 改以參數名fpOut回報
-        if (typeof r.error === 'string' && r.error.startsWith('invalid fp: ')) {
-            throw new Error(r.error.replace('invalid fp: ', 'invalid fpOut: '))
+        //fpOut為連結或特殊項目(不經之寫入亦不取代)、Windows不接受之名稱者: wsemi之固定詞彙(說明字串或帶code之Error, 不帶輸入值), 改以參數名fpOut回報
+        let msg = getErrorMessage(r.error)
+        if (msg.startsWith('invalid fp: ')) {
+            throw new Error(msg.replace('invalid fp: ', 'invalid fpOut: '))
         }
         throw new Error(`can not write fpOut (${getErrCode(r.error)})`)
     }

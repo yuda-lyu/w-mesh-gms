@@ -82,10 +82,10 @@
 
 ### R-MG-12 輸出檔整檔取代(原子寫入),失敗時既有檔不變
 
-- 規則(2026-12-06 主控裁示,同 w-mesh-vtk 1.0.76):`writeGms` 之輸出一律經 wsemi `fsWriteTextAtomic(fpOut, ct)`:先寫入同資料夾之暫存檔(`<檔名>.<識別>.tmp`),完整寫完才改名取代 `fpOut`;任一步失敗,`fpOut` 維持原狀(原內容或不存在)且暫存檔被清除,不留半份檔.全部資料檢查(mnes、cols、layers、funProcLayers 與其結果)先於任何檔案之開啟;`chkFpOut` 於寫前確認上層為既存之資料夾(不自動建立,同 1.0.82:`ENOENT`、`ENOTDIR`)且 `fpOut` 非既存之資料夾(`EISDIR`);`fpOut` 為連結(符號連結、junction)或特殊項目時由 wsemi 拒絕,回 `invalid fpOut: must be a file or not exist`(`invalid fp:` 改以參數名 `fpOut` 回報);其餘失敗為 `can not write fpOut (<code>)`,code 取自白名單,無則 `UNKNOWN`,不帶路徑.
+- 規則(2026-12-06 主控裁示,同 w-mesh-vtk 1.0.76):`writeGms` 之輸出一律經 wsemi `fsWriteTextAtomic(fpOut, ct)`:先寫入同資料夾之暫存檔(`<檔名>.<識別>.tmp`),完整寫完才改名取代 `fpOut`;任一步失敗,`fpOut` 維持原狀(原內容或不存在)且暫存檔被清除,不留半份檔.全部資料檢查(mnes、cols、layers、funProcLayers 與其結果)先於任何檔案之開啟;`chkFpOut` 於寫前確認上層為既存之資料夾(不自動建立,同 1.0.82:`ENOENT`、`ENOTDIR`)且 `fpOut` 非既存之資料夾(`EISDIR`);`fpOut` 為連結(符號連結、junction)或特殊項目時由 wsemi 拒絕,回 `invalid fpOut: must be a file or not exist`(`invalid fp:` 改以參數名 `fpOut` 回報;wsemi 以說明字串或帶 `code` 之 Error 回報,一律以 `getErrorMessage` 取文字後判斷起首,不以型別判斷);Windows 上檔名以點或半形空白結尾、或為不帶副檔名之保留名者,同一途徑回 `invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space`(wsemi 1.9.128 起);其餘失敗為 `can not write fpOut (<code>)`,code 取自白名單,無則 `UNKNOWN`,不帶路徑.
 - 站點:寫檔 1 處(`fsWriteTextAtomic`);`fs.writeFileSync` 於 src 須 0 筆.盤點:`Grep "writeFileSync|fsWriteTextAtomic\(|chkFpOut\(" src/WMeshGms.mjs`.
 - 判準:已套 = 1/1.合法輸入之寫出位元組不變(R-MG-10 之 write golden 5 案逐位相同).
-- 測試:`unit-write` 之 describe「atomic write: the output is replaced as a whole or not at all」8 案(寫到一半失敗與改名失敗時既有檔不變且無暫存檔、無既有檔時不建立、成功時目錄內只有輸出檔、上層缺失、上層為檔案、既存資料夾、連結);替身於 `finally` 還原,只攔目標路徑或其暫存檔.
+- 測試:`unit-write` 之 describe「atomic write: the output is replaced as a whole or not at all」9 案(寫到一半失敗與改名失敗時既有檔不變且無暫存檔、無既有檔時不建立、成功時目錄內只有輸出檔、上層缺失、上層為檔案、既存資料夾、連結、Windows 不接受之檔名);替身於 `finally` 還原,只攔目標路徑或其暫存檔.
 
 ## 3. 合法輸入之輸出不變(特性測試)
 

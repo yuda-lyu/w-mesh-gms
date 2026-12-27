@@ -13,7 +13,7 @@
 | 功能 | 狀態 | 規則帳本 | 測試 |
 |---|---|---|---|
 | readGms:讀 xyz、top、bot、mat 並產 nodes、eles | 完成;無效值、缺欄、缺列、無資料列(空檔)、矛盾(重複 id 與 (i,j,k)、top/bot 與 mat 位置不一致、top 與 bot 之 Active 不一致)、離群索引(格數逾 2^24)、無效路徑皆 reject(不帶值與路徑) | R-MG-01~04、11 | `test/unit-read.test.mjs` |
-| writeGms:寫 GMS 鑽孔之 CSV 列 | 完成;數值、孔號、mat/type、funProcLayers 回傳值、fpOut 皆檢查,先檢後寫;`opt.funProcLayers` 給了而非函數即拒;整檔取代(原子寫入),失敗時既有檔不變 | R-MG-05~09、12 | `test/unit-write.test.mjs` |
+| writeGms:寫 GMS 鑽孔之 CSV 列 | 完成;數值、孔號、mat/type、funProcLayers 回傳值、fpOut 皆檢查,先檢後寫;`opt.funProcLayers` 給了而非函數即拒;整檔取代(原子寫入),失敗時既有檔不變;已配合 wsemi 1.9.128(晚於 1.0.97:連結之拒絕訊息不變,Windows 不接受之檔名拒絕),須與該版 wsemi 同一次升級 | R-MG-05~09、12 | `test/unit-write.test.mjs` |
 | 合法輸入之結果不變 | 特性測試(真實樣本切片與真實孔位數據,golden 由 1.0.82 產出);孔底列沿用最末層(主控裁示維持) | R-MG-10 | 兩檔之 characterization 組 |
 
 ## 驗證(最近一次:2026-12-07)

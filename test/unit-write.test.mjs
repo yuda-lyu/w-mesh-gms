@@ -617,6 +617,18 @@ describe('unit-write', function() {
             assert.ok(fs.existsSync(`${fd}/real`))
         })
 
+        //Windows之其他程式會改寫尾端為點或空白之名稱、把保留名當成裝置, 寫出之檔多數程式開不了也刪不掉, 故拒絕, 且不留任何檔案
+        it('on Windows, a file name that ends with a dot or a space, or is a reserved name, is rejected and nothing is written', async function() {
+            if (process.platform !== 'win32') {
+                this.skip()
+            }
+            let fd = fdNew()
+            for (let name of ['out-Zq9.', 'out-Zq9 ', 'nul', 'CON']) {
+                await mustReject(() => wmg.writeGms(base(), `${fd}/${name}`), 'invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space', ['Zq9'])
+            }
+            assert.deepStrictEqual(fs.readdirSync(fd), [])
+        })
+
     })
 
     //[②]funProcLayers決定寫出哪些資料, 給了而非函數即拒絕(同dspec之決定資料口徑之opt, 不視為未給而改為不處理分層), 先於任何檔案作業
