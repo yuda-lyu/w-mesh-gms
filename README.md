@@ -148,7 +148,72 @@ test()
     })
 ```
 
+`readGms` 之注意事項:
+
+- 雖回傳 Promise,讀檔與解析於呼叫當下同步完成;大檔會占用執行緒直到讀完,其間同一執行緒之其他工作皆無法進行.服務中請放到工作執行緒(`worker_threads`)或子行程執行.
+- mat 檔之每個 `id`,top 與 bot 檔皆須有一列;top、bot 檔內多出之列(`id` 不在 mat 檔者)不採用,也不報錯.
+- `id`、`k`、`i`、`j` 與材料編號須為 -9007199254740991 至 9007199254740991 之整數;mat 檔之 `i`、`j`、`k` 所張成之格數至多 16777216.
+
+`writeGms` 之注意事項:
+
+- 各層之 `depthStart`、`depthEnd` 為由孔口起算之深度(朝下為正),寫出之 `Z` 欄為高程,即 `z - depthStart` 與 `z - depthEnd`.
+- `mat`、`type` 可省略(寫出 0),有給者須為 -9007199254740991 至 9007199254740991 之整數.
+- 孔號 `id` 可省略,寫出該孔於本次呼叫全部孔之流水號(由 0 起算).同一次呼叫內孔號相同之孔,其 `x`、`y`、`z` 須相同,否則以錯誤回報.
+- 各組之 `name` 不寫入檔案,可省略.
+- 輸入於呼叫當下全部讀完,其後改動傳入之物件或工作目錄,皆不影響輸出.
+- 寫入失敗時 `fpOut` 維持原狀,暫存檔會清除;無法清除之暫存檔列於錯誤物件之 `err.leftovers`(`[{ fp, error }]`).
+
+以 `opt.funProcLayers` 於寫出前處理各孔之分層.**傳入之 `depthStart`、`depthEnd` 為高程取負號,不是由孔口起算之深度**,回傳時須用同一定義:由孔口起算之深度 `d`,其值為 `d - z`;反之,高程為 `-depthStart`,由孔口起算之深度為 `depthStart + z`.下例於孔口起算深度 5 處分層,其下改為材料 9:
+
+```js
+import fs from 'fs'
+import wmg from 'w-mesh-gms'
+
+async function test() {
+
+    let z = 30 //孔口高程
+    let cols = [
+        { id: 'BH-1', x: 100, y: 200, z, layers: [{ depthStart: 0, depthEnd: 12, mat: 3, type: 1 }] },
+    ]
+
+    let funProcLayers = (layers) => {
+        let v = layers[0]
+        console.log(v.depthStart, v.depthEnd) //-30 -18, 即高程30與18
+        let d = 5 - z //孔口起算深度5之值為-25, 即高程25
+        return [
+            { ...v, depthEnd: d },
+            { ...v, depthStart: d, SoilID: 9, HGUID: 9 },
+        ]
+    }
+
+    fs.mkdirSync('./demo', { recursive: true })
+    await wmg.writeGms({ cols }, './demo/borehole2.txt', { funProcLayers })
+    console.log(fs.readFileSync('./demo/borehole2.txt', 'utf8'))
+    //name,X,Y,Z,SoilID,HGUID,HorizonID
+    //BH-1,100,200,30,3,3,1
+    //BH-1,100,200,25,9,9,1
+    //BH-1,100,200,18,9,9,1
+
+}
+test()
+    .catch((err) => {
+        console.log(err)
+    })
+```
+
 ## Breaking changes
+
+Changes after 1.0.99 (all in `writeGms` unless noted; each item gives the behavior before, the behavior now, and what to change in your code). For valid input that is not listed here, the output is the same as before.
+
+1. **An empty slot of an array is rejected at its own index.** This covers `mnes`, `cols` and `layers`; the result of `funProcLayers` was already checked this way. Before, an empty slot (`[a, , b]`, or an array made longer by its `length`) was skipped, so a borehole or a layer was missing from the file and the call still resolved. Now, for example, `invalid mnes[0].cols[0].layers[1].depthStart: must be a valid number`. An array with a single invalid element is reported at that element as well (before: `must be a non-empty array`). What to change: remove empty slots before the call, for example with `arr.filter(() => true)`.
+2. **The input is read completely when the function is called.** Before, `mnes` was read step by step while the call was running, and a relative path was resolved at the time of the write, so a change made after the call (or inside `funProcLayers`) could end up in the file, or move the file to another folder. Now the data, `opt.funProcLayers` and the absolute form of `fpOut` are taken before the function returns; `readGms` also resolves its four paths at the call. What to change: code that completed `mnes` after the call must complete it before the call.
+3. **A borehole without an `id` gets a running number over all boreholes of the call** (starting at 0). Before, it got its index within its own `cols`, so the first borehole of every element of `mnes` was written as `0`. With a single element of `mnes` nothing changes. What to change: give an `id` to each borehole if the names matter.
+4. **The same `id` at another position is rejected.** Before, two boreholes of one call with the same `id` and a different `x`, `y` or `z` were both written, and the rows could no longer be told apart. Now the later one is reported, for example `invalid mnes[0].cols[2].id: must be unique unless x, y, z are the same`. Running numbers count too: a missing `id` that becomes `1` collides with a given `'1'` at another position. Boreholes with the same `id` and the same `x`, `y`, `z` are written as before. What to change: use a different `id` for each position.
+5. **An `id` with a lone surrogate (half of a UTF-16 pair) is rejected** (`invalid mnes[0].cols[0].id: must be a well-formed string without lone surrogates`), also as `name` in the result of `funProcLayers`. Before, it was written as U+FFFD, so different ids could become the same. What to change: do not cut a string in the middle of a pair; `id.toWellFormed()` gives the text that was written before.
+6. **An integer out of range is reported with the range**: `must be an integer from -9007199254740991 to 9007199254740991` (before: `must be an integer`), also in `readGms`. The accepted values are the same. What to change: only code that compares the message text.
+7. **A temporary file that can not be removed after a failed write is listed in `err.leftovers`** (`[{ fp, error }]`; the message still holds no path). Before, it was left without any sign. What to change: nothing; you may remove the listed files.
+8. **The writer never creates a folder.** Before, a parent folder that was removed between the check and the write was created again; now the call rejects with `can not write fpOut (ENOENT)`.
+
 
 Changes since 1.0.82 (defect fixes: bad data used to be accepted silently and reported as success; code that relied on that may need a change). Both functions reject with an `Error` whose message contains only the parameter name, the line number or index and the expected kind, never the offending value or a path (for example `invalid fpTop line 5 column f: must be a valid number`, `invalid mnes[0].cols[2].layers[1].depthStart: must be a valid number`).
 
@@ -167,14 +232,14 @@ Changes since 1.0.82 (defect fixes: bad data used to be accepted silently and re
 
 9. **Invalid numbers are rejected.** `x`, `y`, `z`, `depthStart` and `depthEnd` accept numbers and numeric strings only if they are valid finite numbers. `Infinity`, `'Infinity'`, `'0x10'`, `'1e400'`, `NaN`, empty text and the like reject (before: `Infinity` was written as `1.7976931348623157e+308`, `'0x10'` as 16), and so does a layer where `z - depthStart` or `z - depthEnd` overflows.
 10. **`mat` and `type` of a layer** may be omitted (0 as before); when given they must be integers (before: `null`, `''`, `'abc'`, `1.5` and the like were written into the file as they were). Numeric strings are written as numbers.
-11. **A borehole `id` that would break the comma separated row is rejected**: a comma, a double quote or a control character (newline, tab and so on). An `id` of another type than text or number (`NaN`, `Infinity`, boolean, object) is rejected as well (before: silently replaced by the index of the column). A missing `id` (`undefined`, `null`, `''`) still falls back to the index.
+11. **A borehole `id` that would break the comma separated row is rejected**: a comma, a double quote or a control character (newline, tab and so on). An `id` of another type than text or number (`NaN`, `Infinity`, boolean, object) is rejected as well (before: silently replaced by the index of the column). A missing `id` (`undefined`, `null`, `''`) still falls back to the index (after 1.0.99: to a running number, see item 3 above).
 12. **The result of `opt.funProcLayers` must be a non-empty array of valid layers** (objects with `name`, `X`, `Y`, `depthStart`, `depthEnd`, `SoilID`, `HGUID`, `HorizonID`, checked like the input). Before, a function that forgot to `return` (or returned an empty or non-array value) made the borehole vanish from the file and `writeGms` still resolved, and a missing field was written as the text `undefined` or `NaN`. Nothing is written (and an existing `fpOut` stays as it was) when any check fails, because the whole input is checked before the file is written.
 13. **`opt.funProcLayers` that is given but is not a function is rejected** (`invalid opt.funProcLayers: must be a function`; `''`, `0`, `false`, `{}` and the like included). Before, it was ignored silently and the layers were written unprocessed, so a mistyped option (for example a function name instead of the function) changed what is written without any sign. `undefined` and `null` still mean "not given". `opt` is read with `getOptReader` of wsemi: it must be a plain object (or omitted, `null` is treated as `{}`), and anything else (an array, a string, a number, an unreadable proxy) is rejected with `invalid opt: must be a readable object` (before: treated as no option). `opt.debug` and `opt.funLog` are removed together with the warning they controlled.
-14. **The output file is replaced as a whole** (before: `fs.writeFileSync` straight into `fpOut`, so a failure in the middle, for example a full disk, left a half written file). The content is written to a temporary file next to `fpOut` (named `<fpOut name>.<id>.tmp`) and then renamed over `fpOut`; on any failure `fpOut` stays as it was (the old content, or not there) and the temporary file is removed. All checks of the input still finish before any file is opened. Other effects: the parent folder of `fpOut` must exist (not created, as before: `can not write fpOut (ENOENT)`); an existing folder as `fpOut` is reported as `can not write fpOut (EISDIR)`; a link (symbolic link, junction) or a special item as `fpOut` is not written through and not replaced (`invalid fpOut: must be a file or not exist`).
+14. **The output file is replaced as a whole** (before: `fs.writeFileSync` straight into `fpOut`, so a failure in the middle, for example a full disk, left a half written file). The content is written to a temporary file next to `fpOut` (named `<fpOut name>.<id>.tmp`) and then renamed over `fpOut`; on any failure `fpOut` stays as it was (the old content, or not there) and the temporary file is removed (after 1.0.99: one that can not be removed is listed in `err.leftovers`, see item 7 above). All checks of the input still finish before any file is opened. Other effects: the parent folder of `fpOut` must exist (not created, as before: `can not write fpOut (ENOENT)`); an existing folder as `fpOut` is reported as `can not write fpOut (EISDIR)`; a link (symbolic link, junction) or a special item as `fpOut` is not written through and not replaced (`invalid fpOut: must be a file or not exist`).
 15. **`fpOut` is checked** (before: a number was used as a file descriptor) and a write failure is reported as `can not write fpOut (ENOENT)` without the path. An error code outside the allow list of wsemi `getDiagBriefErr`, or no code at all, is reported as `UNKNOWN`. On Windows, a file name that ends with a dot or a space, or a reserved name without an extension such as `nul` or `con`, is rejected (`invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space`); before, a file was written that most other programs could not open or delete.
 16. Error messages were rewritten in the format above (before: for example `col.x[abc] is not a number`, which echoed the value).
 
-Unchanged on purpose: for valid input, what `readGms` returns and what `writeGms` writes are byte for byte the same as 1.0.82. This includes the last row of each borehole (the `n+1`th row, which repeats the depth end of the last layer): its `SoilID`, `HGUID` and `HorizonID` are those of the last layer, which differs from the example in the format comment of the source (there the `HorizonID` of that row is 0).
+Unchanged on purpose: for valid input, what `readGms` returns and what `writeGms` writes are byte for byte the same as 1.0.82 (after 1.0.99: except the names of boreholes without an `id` when `mnes` has more than one element, see item 3 above). This includes the last row of each borehole (the `n+1`th row, which repeats the depth end of the last layer): its `SoilID`, `HGUID` and `HorizonID` are those of the last layer, which differs from the example in the format comment of the source (there the `HorizonID` of that row is 0).
 
 ## Documentation
 To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-mesh-gms/global.html).

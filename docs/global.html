@@ -140,7 +140,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WMeshGms.mjs.html">WMeshGms.mjs</a>, <a href="WMeshGms.mjs.html#line844">line 844</a>
+        <a href="WMeshGms.mjs.html">WMeshGms.mjs</a>, <a href="WMeshGms.mjs.html#line926">line 926</a>
     </li></ul></dd>
     
 
@@ -223,19 +223,21 @@ wmg.writeGms</code></pre>
 <p>各檔之第一個非空白行為標題列(不採用)，其後各非空白行依逗號分欄，各數值欄之前後空白不影響，欄數多於所需者多出之欄不採用。
 xyz檔只採用標題後第一列(bottomleft_x, bottomleft_y, bottomleft_z, size_x, size_y, size_z，共6欄)；
 top、bot檔各列為no, id, k, i, j, f, Active(共7欄，f為頂或底之高程，Active只收0或1)；mat檔各列為no, id, k, i, j, f(共6欄，f為材料編號)；
-id、k、i、j、f(mat)、Active須為整數，f(top、bot)與xyz各欄須為有效數字，有效數字之寫法同wsemi之isenum(十進位，可帶正負號與科學記號，轉換後須為有限數)。
+id、k、i、j、f(mat)、Active須為整數(id、k、i、j、f(mat)之允許範圍為-9007199254740991至9007199254740991，超出者以錯誤回報)，f(top、bot)與xyz各欄須為有效數字，有效數字之寫法同wsemi之isenum(十進位，可帶正負號與科學記號，轉換後須為有限數)。
 非作用格以Active為0表示(其top、bot仍為有效數值)，空白、'-'、'NP'、缺欄、'Infinity'、'0x10'等皆非合法之缺值表示，不會被當成0，而是以錯誤回報。
 top、bot檔須對mat檔之每個id皆有一列(mat檔之格子於top或bot缺列時以錯誤回報，不補0)；top、bot內多出之id(mat沒有者)不採用，也不是錯誤。
 各檔(xyz、top、bot、mat)皆須至少有一列數據，只有標題列或為空者以錯誤回報(不回傳空網格)。
 矛盾或失控之輸入以錯誤回報(不擇一採用、不靜默覆寫)：同檔內id重複(以轉換後之整數比對，'11'與'11.0'為同一id)、mat內(i, j, k)重複、top或bot與mat之同id其i、j、k不同、top與bot之同id其Active不同、mat之i、j、k各自由最小至最大所張成之格數超過16777216(2^24，約為真實樣本3,943,100格之4.3倍)；
 檢查順序為檔案內容(依xyz、top、bot、mat之序，同檔依列序)、mat之索引範圍、逐id之核對(缺列、位置、Active)，同時有多處矛盾時只回報先檢出之一處。
-錯誤訊息只含參數名、檔案內行號與欄名(行號含空白行)，不含檔案內之值與路徑，格式如: invalid fpTop line 5 column f: must be a valid number。</p></li></ul></dd>
+錯誤訊息只含參數名、檔案內行號與欄名(行號含空白行)，不含檔案內之值與路徑，格式如: invalid fpTop line 5 column f: must be a valid number。
+四個路徑於呼叫當下即轉為絕對路徑，其後工作目錄改變不影響所讀之檔。
+雖回傳Promise，讀檔與解析於呼叫當下同步完成，大檔會占用執行緒直到讀完，其間同一執行緒之其他工作皆無法進行；於服務中使用請放到工作執行緒(worker_threads)或子行程執行。</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WMeshGms.mjs.html">WMeshGms.mjs</a>, <a href="WMeshGms.mjs.html#line287">line 287</a>
+        <a href="WMeshGms.mjs.html">WMeshGms.mjs</a>, <a href="WMeshGms.mjs.html#line311">line 311</a>
     </li></ul></dd>
     
 
@@ -477,13 +479,19 @@ wmg.readGms(fpXyz, fpTop, fpBot, fpMat)
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>輸出數據至GMS檔案</p>
 <p>全部數據檢查通過後才寫檔(任一孔或任一層無效時，不會建立或改動fpOut)。
-整檔取代：先寫入同資料夾之暫存檔(檔名為「輸出檔名.識別.tmp」，由wsemi fsWriteTextAtomic建立)，完整寫完才取代fpOut，寫入失敗或取代失敗則清除暫存檔，fpOut維持原狀(原內容或不存在)，不留半份檔案。
+輸入於呼叫當下全部讀完：mnes之內容、opt.funProcLayers與由fpOut轉成之絕對路徑皆於函數返回前取得，其後(含於funProcLayers內)改動傳入之物件或工作目錄，皆不影響輸出。
+整檔取代：先寫入同資料夾之暫存檔(檔名為「輸出檔名.識別.tmp」，由wsemi fsWriteTextAtomic建立)，完整寫完才取代fpOut，寫入失敗或取代失敗則清除暫存檔；無法清除者列於err.leftovers(陣列，各元素為{ fp, error }，fp為殘留檔之路徑，error為無法清除之原因)，已清除者沒有此屬性。失敗時fpOut維持原狀(原內容或不存在)，不留半份之fpOut。
 fpOut之上層資料夾須已存在(不自動建立)，fpOut為既存之資料夾時以'can not write fpOut (EISDIR)'回報；fpOut為連結(符號連結、junction)或特殊項目時不經之寫入亦不取代，以'invalid fpOut: must be a file or not exist'回報。
 Windows上，fpOut之檔名不得以點或半形空白結尾，亦不得為不帶副檔名之保留名(如nul、con)，以'invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space'回報。
 每孔n層輸出n+1列，第n+1列(孔底)之depth取最末層之結束深度，其SoilID、HGUID、HorizonID沿用最末層(與下列舊版格式註解範例之孔底列HorizonID為0不同)。
-孔號id須為非空字串或有效數字，且不可含逗號、雙引號與控制字元(含換行與tab)，這些字元會使以逗號分欄之列錯欄(本函數寫出時不加引號)，故拒絕；缺漏(undefined、null、空字串)時以該孔於cols之索引代替。
+mnes與各組之cols、layers及funProcLayers之回傳值皆以索引逐一檢查，空格(如[a, , b]或刪除元素後所留者)為無效元素，以錯誤回報，不略過。各組之name不寫入檔案，不讀取亦不檢查，可不給。
+孔號id須為非空字串或有效數字，且不可含逗號、雙引號與控制字元(含換行與tab)，這些字元會使以逗號分欄之列錯欄(本函數寫出時不加引號)，故拒絕；亦不可含孤立之代理碼元(寫成UTF-8時會變成U+FFFD)，以'invalid mnes[0].cols[0].id: must be a well-formed string without lone surrogates'回報。
+孔號缺漏(undefined、null、空字串)時，以該孔於本次呼叫全部孔之流水號代替(由0起算，依mnes與cols之順序，已給孔號者亦計入)。
+輸出檔只以孔號辨識各孔，故同一次呼叫內孔號相同(以寫出之字串比對，數字1與'1'相同，流水號亦計入)而x、y、z任一不同者，於後出現之孔以'invalid mnes[0].cols[2].id: must be unique unless x, y, z are the same'回報；三者皆相同者照舊寫出。
 x、y、z與各層之depthStart、depthEnd須為有效數字(十進位，可帶正負號與科學記號，轉換後須為有限數，'Infinity'、'0x10'、空白與記號字串皆無效)，且z - depthStart與z - depthEnd須仍為有限數。
-各層之mat與type缺漏(undefined)時為0，有給者須為整數；寫出之SoilID與HGUID取mat，HorizonID取type。
+各層之depthStart、depthEnd為由孔口起算之深度(朝下為正)，寫出之Z欄為高程，即z - depthStart與z - depthEnd。
+各層之mat與type缺漏(undefined)時為0，有給者須為整數，允許範圍為-9007199254740991至9007199254740991；寫出之SoilID與HGUID取mat，HorizonID取type。
+傳入opt.funProcLayers之各層為{ name, X, Y, depthStart, depthEnd, SoilID, HGUID, HorizonID }，其depthStart、depthEnd為高程取負號(朝下為正)，不是mnes內由孔口起算之深度，回傳時須用同一定義：由孔口起算之深度d，其值為d - z；反之，高程為-depthStart，由孔口起算之深度為depthStart + z。
 外部處理分層opt.funProcLayers回傳值須為非空陣列，其各元素須為物件並含name、X、Y、depthStart、depthEnd、SoilID、HGUID、HorizonID(要求同上，數值或數字字串皆可，寫出時以轉換後之數值為準)，
 忘記return、回傳空陣列或回傳非陣列者皆拒絕(否則該孔會整個消失且回報成功)。
 opt須為一般物件(未給或null視為{})；opt.funProcLayers決定寫出哪些資料，給了而非函數即拒絕('invalid opt.funProcLayers: must be a function'，空字串、0、false、{}等亦然)，不視為未給；opt非一般物件(陣列、字串、數字等)或不可讀者拒絕('invalid opt: must be a readable object')；opt.funProcLayers為undefined或null視為未給。
@@ -493,7 +501,7 @@ opt須為一般物件(未給或null視為{})；opt.funProcLayers決定寫出哪�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WMeshGms.mjs.html">WMeshGms.mjs</a>, <a href="WMeshGms.mjs.html#line724">line 724</a>
+        <a href="WMeshGms.mjs.html">WMeshGms.mjs</a>, <a href="WMeshGms.mjs.html#line801">line 801</a>
     </li></ul></dd>
     
 
@@ -551,7 +559,24 @@ writeGms({ name, cols }, fpOut)
     })
     .catch((err) => {
         console.log(err)
-    })</code></pre>
+    })
+
+//funProcLayers: 於孔口起算深度5處分層, 其下改為材料9
+let z = 30 //孔口高程
+let col = { id: 'BH-1', x: 100, y: 200, z, layers: [{ depthStart: 0, depthEnd: 12, mat: 3, type: 1 }] }
+let funProcLayers = (ls) => {
+    let v = ls[0] //v.depthStart為-30, v.depthEnd為-18
+    let d = 5 - z //孔口起算深度5, 即高程25, 其值為-25
+    return [
+        { ...v, depthEnd: d },
+        { ...v, depthStart: d, SoilID: 9, HGUID: 9 },
+    ]
+}
+writeGms({ cols: [col] }, fpOut, { funProcLayers })
+//name,X,Y,Z,SoilID,HGUID,HorizonID
+//BH-1,100,200,30,3,3,1
+//BH-1,100,200,25,9,9,1
+//BH-1,100,200,18,9,9,1</code></pre>
 
 
 
@@ -617,7 +642,7 @@ writeGms({ name, cols }, fpOut)
                 </td>
             
 
-            <td class="description last"><p>輸入數據物件或陣列，輸入物件須包含name、cols，輸入陣列時則各元素為物件(name、cols)</p></td>
+            <td class="description last"><p>輸入數據物件或陣列，輸入物件須包含cols(各孔之非空陣列，各孔為{ id, x, y, z, layers }，各層為{ depthStart, depthEnd, mat, type })，輸入陣列時則各元素為此種物件</p></td>
         </tr>
 
     
@@ -756,7 +781,7 @@ writeGms({ name, cols }, fpOut)
                 </td>
             
 
-            <td class="description last"><p>輸入交由外部處理分層函數，輸入當前layers並須回傳layers(非空陣列，可為Promise)，例如可通過mergeByDepthStartEnd進行同質合併，給了而非函數即拒絕，預設null</p></td>
+            <td class="description last"><p>輸入交由外部處理分層函數，每孔呼叫一次，輸入該孔之各層並須回傳各層(非空陣列，可為Promise)，其depthStart、depthEnd為高程取負號，例如可通過mergeByDepthStartEnd進行同質合併，給了而非函數即拒絕，預設null</p></td>
         </tr>
 
     
@@ -789,7 +814,7 @@ writeGms({ name, cols }, fpOut)
 
         
 <div class="param-desc">
-    <p>回傳Promise，resolve回傳null，reject回傳Error物件(輸入無效或檔案無法寫入時)</p>
+    <p>回傳Promise，resolve回傳null，reject回傳Error物件(輸入無效或檔案無法寫入時；寫入失敗且暫存檔無法清除者另帶leftovers)</p>
 </div>
 
 
@@ -831,7 +856,7 @@ writeGms({ name, cols }, fpOut)
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Mon Dec 28 2026 07:16:42 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 30 2026 04:10:00 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

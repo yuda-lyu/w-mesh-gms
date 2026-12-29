@@ -38,6 +38,8 @@ node --max-old-space-size=10240 test/tools/hashRealRead.mjs --src <WMeshGms.mjs>
 
 另以只讀串流掃描三檔核對新增之檢查對真實樣本觸發 0 次(見規則帳本 §0).四者(節點、元素之雜湊與兩次筆數)任一不同,先查是否為刻意之行為改變並依 README〈Breaking changes〉列明;不得以調整對拍之範圍使其相同.
 
-## 6. 改 src 後之變異檢查
+## 6. 改 src 後之變異檢查與逐項改回
 
-改 `src/WMeshGms.mjs` 之檢查或轉換邏輯後,以主控提供之變異檢查工具(`mutcheck`,對 src 逐處植入機械變異並跑全套,基準為 HEAD)對本套件根跑一次,存活列逐項判為「補案」(新增測試並重跑)或「等價」(附可重跑之證據).工具會就地改寫 src 並於結束還原:執行期間不得編輯任何檔案,結束後以 `git status` 確認工作樹與執行前相同.已知等價類:xyz 之 bottomleft_z 與 size_z 讀入後不進輸出(規則帳本 §4);以 `Grep "vxyz\.(z|sz)\b" src/WMeshGms.mjs` 須 0 筆為證.
+改 `src/WMeshGms.mjs` 之檢查或轉換邏輯後,以主控提供之變異檢查工具(`mutcheck`,對 src 逐處植入機械變異並跑全套,基準為 HEAD)對本套件根跑一次,存活列逐項判為「補案」(新增測試並重跑)或「等價」(附可重跑之證據).工具會就地改寫 src 並於結束還原:執行期間不得編輯任何檔案,結束後以 `git status` 確認工作樹與執行前相同.已知等價類:xyz 之 bottomleft_z 與 size_z 讀入後不進輸出(規則帳本 §4);以 `Grep "vxyz\.(z|sz)\b" src/WMeshGms.mjs` 須 0 筆為證;`parseCol`、`parseMnes` 內 `get` 之預設值 `null`、`[]`(x、y、z、layers、depthStart、depthEnd、cols 共 7 處)改為 `undefined` 者,判定(`isenum`、`isarr1`)與訊息皆不變.
+
+另逐項把本輪之修正改回(於 `./tmp/<案名>/` 之鏡像根,`src` 為現行版改回一項、`test` 為現行測試),每項須至少一案轉紅.全綠者為測試缺口:2026-12-30 之 29 項中有 1 項(寫入前之檢查改用當下之工作目錄)全綠,補案後轉紅.

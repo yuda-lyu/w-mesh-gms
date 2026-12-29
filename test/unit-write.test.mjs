@@ -1,6 +1,7 @@
 import assert from 'assert'
 import fs from 'fs'
 import path from 'path'
+import { spawnSync } from 'child_process'
 import wmg from '../src/WMeshGms.mjs'
 import { mustReject, readFix, rowsBHD02, rowsBHD03, toCol, getWriteCases } from './tools/gmsSample.mjs'
 
@@ -193,6 +194,24 @@ describe('unit-write', function() {
             assert.deepStrictEqual(parseOut(text).map((v) => v.slice(3)), [['8.65', '1', '1', '27'], ['8.43', '2', '2', '26'], ['8.030000000000001', '2', '2', '26']])
         })
 
+        //depthStart、depthEnd為「高程取負號」(孔口起算深度 - z), 回傳之新分層以同一定義換算: 孔口起算深度d之值為d - z, 寫出之Z為z - d
+        it('new layers returned by funProcLayers use the same definition: depth from the top of the borehole minus z', async function() {
+            let z = 30
+            let layers = [{ depthStart: 0, depthEnd: 5, mat: 1, type: 1 }, { depthStart: 5, depthEnd: 12, mat: 2, type: 2 }]
+            let seen = []
+            let { text } = await writeRead({ cols: [{ id: 'BH-1', x: 100, y: 200, z, layers }] }, {
+                funProcLayers: (rs) => {
+                    seen = rs.map((v) => [v.depthStart + z, v.depthEnd + z])
+                    return [
+                        { ...rs[0], depthStart: 0 - z, depthEnd: 8 - z },
+                        { ...rs[1], depthStart: 8 - z, depthEnd: 12 - z },
+                    ]
+                },
+            })
+            assert.deepStrictEqual(seen, [[0, 5], [5, 12]])
+            assert.deepStrictEqual(parseOut(text).map((v) => v.slice(3, 5)), [['30', '1'], ['22', '2'], ['18', '2']])
+        })
+
         it('funProcLayers is called once per col, in order', async function() {
             let names = []
             await writeRead({ name: 'x', cols: [base().cols[0], toCol('B3', 1, 2, rowsBHD03)] }, {
@@ -288,6 +307,9 @@ describe('unit-write', function() {
         //mat、type: 缺鍵補0(合法), 有給而非整數者拒絕
         for (let key of ['mat', 'type']) {
             it(`layer.${key}: a given non-integer is rejected`, async function() {
+                let msgInt = `invalid mnes[0].cols[0].layers[1].${key}: must be an integer`
+                let msgRange = `${msgInt} from -9007199254740991 to 9007199254740991` //為整數而超出範圍者, 訊息指出範圍
+                let outs = ['huge', 'hugeNeg', 'hugeStr', 'unsafe', 'unsafeNeg', 'unsafeStr']
                 let bads = {
                     nul: null,
                     empty: '',
@@ -303,8 +325,13 @@ describe('unit-write', function() {
                     arr: [],
                     comma: '1,2',
                     huge: 1e20,
+                    hugeNeg: -1e20,
+                    hugeStr: '1e20',
                     unsafe: Number.MAX_SAFE_INTEGER + 1, //K6: 超出安全整數
+                    unsafeNeg: Number.MIN_SAFE_INTEGER - 1,
                     unsafeStr: '9007199254740993',
+                    fracNear: '9007199254740990.9', //範圍內而非整數, 轉換後恰為上限, 訊息不可指為超出範圍
+                    big: '1e400', //非有限數
                     bigint: 10n, //K6: 不支援BigInt
                     spaced: '1 2',
                     dot: '.',
@@ -315,7 +342,7 @@ describe('unit-write', function() {
                     try {
                         await mustRejectNoWrite(base((c) => {
                             c.layers[1][key] = v
-                        }), {}, `invalid mnes[0].cols[0].layers[1].${key}: must be an integer`, secretOf(v))
+                        }), {}, outs.includes(label) ? msgRange : msgInt, secretOf(v))
                     }
                     catch (err) {
                         assert.fail(`layer.${key} bad value [${label}] was not rejected as expected: ${err.message}`)
@@ -323,6 +350,14 @@ describe('unit-write', function() {
                 }
             })
         }
+
+        it('integers at both ends of the allowed range are accepted', async function() {
+            let { text } = await writeRead(base((c) => {
+                c.layers[0].mat = 9007199254740991
+                c.layers[0].type = '-9007199254740991'
+            }))
+            assert.deepStrictEqual(parseOut(text)[0].slice(4), ['9007199254740991', '9007199254740991', '-9007199254740991'])
+        })
 
         //合法之數字寫法(同wsemi isenum / iseint): '5.'為數字也為整數, '.5'只是數字
         it('accepts 5. as a number and an integer, and .5 as a number (converted numbers are written)', async function() {
@@ -378,6 +413,24 @@ describe('unit-write', function() {
             }
         })
 
+        //孔號含孤立之代理碼元者無法以utf-8寫出(會變成U+FFFD而與所給者不同), 拒收; 成對者(emoji等)原樣寫出
+        it('an id with a lone surrogate is rejected, a surrogate pair is written as given', async function() {
+            let hi = String.fromCharCode(0xd83d)
+            let lo = String.fromCharCode(0xde00)
+            let msg = 'must be a well-formed string without lone surrogates'
+            for (let id of [hi, lo, `a${hi}b`, `a${lo}`, `${lo}${hi}`]) {
+                await mustRejectNoWrite(base((c) => {
+                    c.id = id
+                }), {}, `invalid mnes[0].cols[0].id: ${msg}`)
+                await mustRejectNoWrite(base(), { funProcLayers: (rs) => [{ ...rs[0], name: id }] }, `invalid mnes[0].cols[0].funProcLayers result[0].name: ${msg}`)
+            }
+            let id = `孔${hi}${lo}`
+            let { text } = await writeRead(base((c) => {
+                c.id = id
+            }))
+            assert.strictEqual(parseOut(text)[0][0], id)
+        })
+
         //[§2]'Infinity'座標不再寫出1.79e+308
         it('an infinite coordinate is never written as the largest double', async function() {
             for (let v of [Infinity, '+Infinity', 'Infinity', -Infinity]) {
@@ -401,21 +454,76 @@ describe('unit-write', function() {
     describe('structure checks (V19)', function() {
 
         it('rejects invalid mnes, cols and layers', async function() {
-            for (let m of [undefined, null, '', 'x', 5, true, [], {}, [{}], () => 1]) {
+            for (let m of [undefined, null, '', 'x', 5, true, [], {}, () => 1]) {
                 await mustRejectNoWrite(m, {}, 'invalid mnes: must be a non-empty object or array')
             }
             //陣列之元素須為(有鍵之)物件
-            await mustRejectNoWrite([5], {}, 'invalid mnes[0]: must be a non-empty object')
+            for (let v of [5, {}, '', null, undefined]) {
+                await mustRejectNoWrite([v], {}, 'invalid mnes[0]: must be a non-empty object')
+            }
             await mustRejectNoWrite([base(), {}], {}, 'invalid mnes[1]: must be a non-empty object')
             await mustRejectNoWrite([base(), null], {}, 'invalid mnes[1]: must be a non-empty object')
-            for (let cols of [undefined, null, [], {}, 'x', 5, [{}]]) {
+            for (let cols of [undefined, null, [], {}, 'x', 5]) {
                 await mustRejectNoWrite({ name: 'x', cols }, {}, 'invalid mnes[0].cols: must be a non-empty array')
+            }
+            for (let v of [{}, '', null, undefined]) {
+                await mustRejectNoWrite({ name: 'x', cols: [v] }, {}, 'invalid mnes[0].cols[0].x: must be a valid number')
+                await mustRejectNoWrite(base((c) => {
+                    c.layers = [v]
+                }), {}, 'invalid mnes[0].cols[0].layers[0].depthStart: must be a valid number')
             }
             for (let layers of [undefined, null, [], {}, 'x', 5]) {
                 await mustRejectNoWrite(base((c) => {
                     c.layers = layers
                 }), {}, 'invalid mnes[0].cols[0].layers: must be a non-empty array')
             }
+        })
+
+        //陣列之空格(未給值之索引)為無效元素, 拒絕而非略過(略過則該孔或該層由輸出消失而仍回報成功), 索引為其於陣列內之位置
+        it('an empty slot of an array is rejected at its own index, never skipped', async function() {
+            let b = base()
+            let [col] = b.cols
+            let ls = col.layers
+            let msgMne = (i) => `invalid mnes[${i}]: must be a non-empty object`
+            let msgCol = (k) => `invalid mnes[0].cols[${k}].x: must be a valid number`
+            let msgLayer = (k) => `invalid mnes[0].cols[0].layers[${k}].depthStart: must be a valid number`
+            let msgRes = (k) => `invalid mnes[0].cols[0].funProcLayers result[${k}]: must be an object`
+            let sparse = (n, kp) => Object.assign(new Array(n), kp)
+
+            for (let [m, msg] of [
+                [new Array(1), msgMne(0)],
+                [new Array(2), msgMne(0)],
+                [sparse(2, { 0: b }), msgMne(1)],
+                [sparse(3, { 0: b, 2: b }), msgMne(1)],
+                [{ cols: new Array(1) }, msgCol(0)],
+                [{ cols: new Array(2) }, msgCol(0)],
+                [{ cols: sparse(3, { 0: col, 2: col }) }, msgCol(1)],
+                [{ cols: [{ ...col, layers: new Array(1) }] }, msgLayer(0)],
+                [{ cols: [{ ...col, layers: new Array(2) }] }, msgLayer(0)],
+                [{ cols: [{ ...col, layers: sparse(3, { 0: ls[0], 2: ls[2] }) }] }, msgLayer(1)],
+            ]) {
+                await mustRejectNoWrite(m, {}, msg)
+            }
+            await mustRejectNoWrite(b, { funProcLayers: () => new Array(2) }, msgRes(0))
+            await mustRejectNoWrite(b, { funProcLayers: (rs) => sparse(3, { 0: rs[0], 2: rs[2] }) }, msgRes(1))
+        })
+
+        //name不讀、不檢(GMS之格式沒有寫入name之處)
+        it('the name of mnes is neither required nor read', async function() {
+            let { cols } = getWriteCases().single.mnes
+            let names = [{}, { name: undefined }, { name: 5 }, { name: {} }]
+            for (let v of names) {
+                let { text } = await writeRead({ ...v, cols })
+                assert.ok(text === golden.single, 'name must not change the output')
+            }
+            let m = Object.defineProperty({ cols }, 'name', {
+                enumerable: true,
+                get() {
+                    throw new Error('name was read')
+                }
+            })
+            let { text } = await writeRead(m)
+            assert.ok(text === golden.single)
         })
 
         it('the array form reports the index of the failing mnes', async function() {
@@ -631,6 +739,367 @@ describe('unit-write', function() {
 
     })
 
+    //暫存檔清除失敗(如被其他程式開著)者, 錯誤物件之leftovers列出殘留之檔(wsemi回傳之[{ fp, error }]), 訊息不含路徑; 已清除者沒有leftovers
+    describe('a temporary file that can not be removed is reported in err.leftovers', function() {
+
+        //以替身使取代與刪除暫存檔失敗後執行writeGms, 回傳其錯誤
+        async function runFail(fp, failUnlink) {
+            let origRename = fs.renameSync
+            let origUnlink = fs.unlinkSync
+            let hit = isTargetOrTmp(fp)
+            fs.renameSync = function(a, b) {
+                if (hit(b)) {
+                    throw Object.assign(new Error('cross device canary-Zq9'), { code: 'EXDEV' })
+                }
+                return origRename.call(this, a, b)
+            }
+            fs.unlinkSync = function(p) {
+                if (failUnlink && hit(p)) {
+                    throw Object.assign(new Error('no permission canary-Zq9'), { code: 'EROFS' }) //不屬占用類, 不重試
+                }
+                return origUnlink.call(this, p)
+            }
+            try {
+                await wmg.writeGms(base(), fp)
+            }
+            catch (err) {
+                return err
+            }
+            finally {
+                fs.renameSync = origRename
+                fs.unlinkSync = origUnlink
+            }
+            return null
+        }
+
+        it('lists the file that is left, the message has no path', async function() {
+            let fd = `${dirTmp}/leftovers1`
+            fs.mkdirSync(fd)
+            let fp = `${fd}/out-Zq9.csv`
+            fs.writeFileSync(fp, 'keep', 'utf8')
+            let err = await runFail(fp, true)
+            assert.ok(err instanceof Error)
+            assert.strictEqual(err.message, 'can not write fpOut (EXDEV)')
+            let tmps = fs.readdirSync(fd).filter((v) => v !== 'out-Zq9.csv')
+            assert.strictEqual(tmps.length, 1)
+            assert.strictEqual(err.leftovers.length, 1)
+            assert.strictEqual(path.resolve(err.leftovers[0].fp), path.resolve(fd, tmps[0]))
+            assert.ok(err.leftovers[0].error, 'the reason is kept')
+            assert.strictEqual(fs.readFileSync(fp, 'utf8'), 'keep')
+        })
+
+        it('is absent when the temporary file was removed', async function() {
+            let fd = `${dirTmp}/leftovers2`
+            fs.mkdirSync(fd)
+            let err = await runFail(`${fd}/out.csv`, false)
+            assert.strictEqual(err.message, 'can not write fpOut (EXDEV)')
+            assert.ok(!('leftovers' in err))
+            assert.deepStrictEqual(fs.readdirSync(fd), [])
+        })
+
+    })
+
+    //fpOut於進入函數時轉為絕對路徑, 檢查與寫入皆用它; 上層資料夾一律不建立
+    describe('fpOut is resolved once, when the function is called', function() {
+
+        let seqFd = 0
+        function fdNew() {
+            seqFd++
+            let fd = `${dirTmp}/resolve${seqFd}`
+            fs.mkdirSync(fd)
+            return fd
+        }
+
+        //呼叫之後才改變工作目錄(呼叫後立即, 或於funProcLayers內): 仍寫至呼叫當下之工作目錄, 另一資料夾之同名檔不變(於子行程執行)
+        for (let name of ['writeAfter', 'writeInside']) {
+            it(`a later change of the working directory does not move the output (${name})`, async function() {
+                let fd = fdNew()
+                fs.mkdirSync(`${fd}/a`)
+                fs.mkdirSync(`${fd}/b`)
+                fs.writeFileSync(`${fd}/b/out.csv`, 'keep', 'utf8')
+                let r = spawnSync(process.execPath, ['./test/tools/chdirCase.mjs', name, `${fd}/a`, `${fd}/b`], { encoding: 'utf8', windowsHide: true })
+                assert.deepStrictEqual(JSON.parse(r.stdout), { ok: true, message: '', nNodes: 0 })
+                assert.strictEqual(fs.readFileSync(`${fd}/a/out.csv`, 'utf8'), `${head}A,1,2,3,0,0,0\nA,1,2,2,0,0,0\n\n`)
+                assert.strictEqual(fs.readFileSync(`${fd}/b/out.csv`, 'utf8'), 'keep')
+            })
+        }
+
+        //寫入前對fpOut與其上層之檢查亦依呼叫當下之工作目錄: 改變後之工作目錄內同名者為資料夾, 不使寫出失敗
+        it('the check before the write does not look into the later working directory', async function() {
+            let fd = fdNew()
+            fs.mkdirSync(`${fd}/a`)
+            fs.mkdirSync(`${fd}/b/out.csv`, { recursive: true })
+            let r = spawnSync(process.execPath, ['./test/tools/chdirCase.mjs', 'writeAfter', `${fd}/a`, `${fd}/b`], { encoding: 'utf8', windowsHide: true })
+            assert.deepStrictEqual(JSON.parse(r.stdout), { ok: true, message: '', nNodes: 0 })
+            assert.deepStrictEqual(fs.readdirSync(`${fd}/a`), ['out.csv'])
+            assert.deepStrictEqual(fs.readdirSync(`${fd}/b/out.csv`), [])
+        })
+
+        it('a path that goes through a missing folder and back is written, and no folder is created', async function() {
+            let fd = fdNew()
+            let calls = 0
+            let orig = fs.mkdirSync
+            fs.mkdirSync = function(...args) {
+                calls++
+                return orig.apply(this, args)
+            }
+            try {
+                await wmg.writeGms(getWriteCases().single.mnes, `${fd}/missing/../out.csv`)
+            }
+            finally {
+                fs.mkdirSync = orig
+            }
+            assert.deepStrictEqual(fs.readdirSync(fd), ['out.csv'])
+            assert.ok(fs.readFileSync(`${fd}/out.csv`, 'utf8') === golden.single)
+            assert.strictEqual(calls, 0, 'must not try to create a folder')
+        })
+
+        it('a parent folder that is gone when the file is written is reported by code, not created again', async function() {
+            let fd = fdNew()
+            fs.mkdirSync(`${fd}/sub`)
+            let fpSub = path.resolve(`${fd}/sub`)
+            let orig = fs.statSync
+            let n = 0
+            fs.statSync = function(p, ...rest) {
+                let s = orig.call(this, p, ...rest)
+                if (path.resolve(String(p)) === fpSub) {
+                    n++
+                    if (n === 1) {
+                        fs.rmdirSync(fpSub) //第一次查詢之後資料夾被他方移除
+                    }
+                }
+                return s
+            }
+            try {
+                await mustReject(() => wmg.writeGms(base(), `${fd}/sub/out.csv`), 'can not write fpOut (ENOENT)', ['sub'])
+            }
+            finally {
+                fs.statSync = orig
+            }
+            assert.strictEqual(n, 1) //第二次查詢已不存在(拋錯)
+            assert.deepStrictEqual(fs.readdirSync(fd), [])
+        })
+
+        //以分隔字元、'.'或'..'結尾者為資料夾之寫法: 不當成去除結尾後之檔名而寫入
+        it('a path spelled as a folder is not written as a file', async function() {
+            let fd = fdNew()
+            for (let v of ['out.csv/', 'out.csv\\', 'out.csv/.', 'out.csv/x/..']) {
+                await mustReject(() => wmg.writeGms(base(), `${fd}/${v}`), 'invalid fpOut: must be a file path', ['out.csv'])
+            }
+            assert.deepStrictEqual(fs.readdirSync(fd), [])
+        })
+
+        it('a working directory that can not be read is reported by code', async function() {
+            let orig = process.cwd
+            process.cwd = () => {
+                throw Object.assign(new Error('uv_cwd canary-Zq9'), { code: 'ENOENT' })
+            }
+            let err = null
+            try {
+                await wmg.writeGms(base(), 'out-Zq9.csv')
+            }
+            catch (e) {
+                err = e
+            }
+            finally {
+                process.cwd = orig
+            }
+            assert.strictEqual(err.message, 'can not write fpOut (ENOENT)')
+            assert.ok(!fs.existsSync('out-Zq9.csv'))
+        })
+
+    })
+
+    //輸入資料於進入函數時同步讀完, 其後呼叫端改動原物件不影響寫出之內容
+    describe('the input is read when the function is called', function() {
+
+        let exp = golden.single
+        let mk = () => getWriteCases().single.mnes
+
+        let changes = {
+            'a changed value': (m) => {
+                m.cols[0].id = 'changed'
+                m.cols[0].x = 99
+                m.cols[1].y = 'NP'
+                m.cols[1].z = 99
+                m.cols[0].layers[0].depthStart = 99
+                m.cols[0].layers[1].depthEnd = 99
+                m.cols[1].layers[0].mat = 99
+                m.cols[1].layers[1].type = 99
+            },
+            'a deleted key': (m) => {
+                delete m.cols[0].id
+                delete m.cols[0].x
+                delete m.cols[1].layers
+                delete m.cols[0].layers[0].mat
+                delete m.cols[0].layers[0].depthEnd
+            },
+            'a deleted top key': (m) => {
+                delete m.cols
+            },
+            'arrays that grow, shrink or are replaced': (m) => {
+                m.cols[0].layers.push({ depthStart: 99, depthEnd: 100 })
+                m.cols[1].layers.length = 1
+                m.cols[1].layers = [{ depthStart: 0, depthEnd: 1 }]
+                m.cols.push({ id: 'new', x: 1, y: 2, z: 3, layers: [{ depthStart: 0, depthEnd: 1 }] })
+            },
+            'an array that is emptied': (m) => {
+                m.cols.length = 0
+            },
+        }
+        for (let label of Object.keys(changes)) {
+            it(`${label} right after the call does not change the output`, async function() {
+                let m = mk()
+                let fp = fpNew()
+                let pm = wmg.writeGms(m, fp)
+                changes[label](m)
+                await pm
+                assert.ok(fs.readFileSync(fp, 'utf8') === exp, 'output changed')
+            })
+        }
+
+        it('a key that was missing at the call and is added later is not used', async function() {
+            let col = { x: 1, y: 2, z: 3, layers: [{ depthStart: 0, depthEnd: 1 }] }
+            let fp = fpNew()
+            let pm = wmg.writeGms({ cols: [col] }, fp)
+            col.id = 'late'
+            col.layers[0].mat = 7
+            col.layers[0].type = 8
+            await pm
+            assert.strictEqual(fs.readFileSync(fp, 'utf8'), `${head}0,1,2,3,0,0,0\n0,1,2,2,0,0,0\n\n`)
+        })
+
+        it('an input that was invalid at the call stays rejected when it is completed later', async function() {
+            let cases = [
+                [{ cols: [] }, (m) => m.cols.push(mk().cols[0]), 'invalid mnes[0].cols: must be a non-empty array'],
+                [{ name: 'x' }, (m) => {
+                    m.cols = mk().cols
+                }, 'invalid mnes[0].cols: must be a non-empty array'],
+                [[mk(), {}], (m) => {
+                    m[1].cols = mk().cols
+                }, 'invalid mnes[1]: must be a non-empty object'],
+                [base((c) => {
+                    c.layers = []
+                }), (m) => m.cols[0].layers.push({ depthStart: 0, depthEnd: 1 }), 'invalid mnes[0].cols[0].layers: must be a non-empty array'],
+                [base((c) => {
+                    delete c.x
+                }), (m) => {
+                    m.cols[0].x = 1
+                }, 'invalid mnes[0].cols[0].x: must be a valid number'],
+            ]
+            for (let [m, complete, msg] of cases) {
+                let fp = fpNew()
+                await mustReject(() => {
+                    let pm = wmg.writeGms(m, fp)
+                    complete(m)
+                    return pm
+                }, msg)
+                assert.ok(!fs.existsSync(fp))
+            }
+        })
+
+        it('changing the original objects inside funProcLayers does not change the output', async function() {
+            for (let label of Object.keys(changes)) {
+                let m = mk()
+                let n = 0
+                let { text } = await writeRead(m, {
+                    funProcLayers: async (rs) => {
+                        n++
+                        if (n === 1) {
+                            changes[label](m)
+                        }
+                        return rs
+                    },
+                })
+                assert.strictEqual(n, 2)
+                assert.ok(text === exp, `output changed by ${label}`)
+            }
+        })
+
+        it('opt is read at the call, each key of the input once', async function() {
+            let opt = { funProcLayers: (rs) => rs.slice(0, 1) }
+            let fp = fpNew()
+            let pm = wmg.writeGms(base(), fp, opt)
+            opt.funProcLayers = null
+            await pm
+            assert.strictEqual(parseOut(fs.readFileSync(fp, 'utf8')).length, 2)
+
+            let reads = []
+            let spy = (o, pre) => new Proxy(o, {
+                get(t, k) {
+                    if (typeof k === 'string') {
+                        reads.push(`${pre}${k}`)
+                    }
+                    return t[k]
+                }
+            })
+            let col = { id: 'A', x: 1, y: 2, z: 3, layers: [spy({ depthStart: 0, depthEnd: 1, mat: 1, type: 2, note: 'x' }, 'layer.')], note: 'x' }
+            let pm2 = wmg.writeGms({ cols: [spy(col, 'col.')] }, fp)
+            let seen = reads.slice()
+            await pm2
+            assert.deepStrictEqual(reads, seen, 'nothing is read after the call returned')
+            assert.deepStrictEqual(seen, ['col.id', 'col.x', 'col.y', 'col.z', 'col.layers', 'layer.depthStart', 'layer.depthEnd', 'layer.mat', 'layer.type'])
+        })
+
+        //同時有數處錯誤時之先後: 依孔之順序, 輪到無效之孔之前, 其前各孔之funProcLayers照常呼叫
+        it('an invalid later borehole is reported in turn, after funProcLayers of the earlier ones', async function() {
+            let m = { cols: [base().cols[0], toCol('B3', 1, 2, rowsBHD03), { id: 'C' }, toCol('D', 1, 2, rowsBHD03)] }
+            let names = []
+            await mustRejectNoWrite(m, {
+                funProcLayers: (rs) => {
+                    names.push(rs[0].name)
+                    return rs
+                },
+            }, 'invalid mnes[0].cols[2].x: must be a valid number')
+            assert.deepStrictEqual(names, ['BH-D02', 'B3'])
+            await mustRejectNoWrite(m, { funProcLayers: () => {} }, 'invalid mnes[0].cols[0].funProcLayers result: must be a non-empty array')
+        })
+
+    })
+
+    //同一次呼叫內之孔號: 缺漏者以流水號代替; 同一孔號而位置不同者GMS無從區分, 拒絕
+    describe('borehole ids within one call', function() {
+
+        let hole = (id, x, y, z) => ({ id, x, y, z, layers: [{ depthStart: 0, depthEnd: 1 }] })
+        let namesOf = (text) => parseOut(text).map((v) => v[0]).filter((v, i) => i % 2 === 0)
+        let msg = (i, k) => `invalid mnes[${i}].cols[${k}].id: must be unique unless x, y, z are the same`
+
+        it('a missing id is the running number over all boreholes of the call', async function() {
+            let { text } = await writeRead([
+                { cols: [hole(undefined, 1, 2, 3), hole('A', 1, 2, 3), hole(null, 4, 5, 6)] },
+                { cols: [hole('', 7, 8, 9)] },
+                { cols: [hole('B', 1, 1, 1), hole(undefined, 2, 2, 2)] },
+            ])
+            assert.deepStrictEqual(namesOf(text), ['0', 'A', '2', '3', 'B', '5'])
+        })
+
+        it('the same id at another x, y or z is rejected at the later borehole, without the id', async function() {
+            let a = hole('canary-Zq9', 1, 2, 3)
+            for (let b of [hole('canary-Zq9', 9, 2, 3), hole('canary-Zq9', 1, 9, 3), hole('canary-Zq9', 1, 2, 9)]) {
+                await mustRejectNoWrite({ cols: [a, hole('B', 1, 2, 3), b] }, {}, msg(0, 2), ['canary-Zq9'])
+                await mustRejectNoWrite([{ cols: [a] }, { cols: [hole('B', 1, 2, 3), b] }], {}, msg(1, 1), ['canary-Zq9'])
+            }
+            //以寫出之文字比對: 數字5與文字'5'為同一孔號; 缺漏者之流水號亦列入
+            await mustRejectNoWrite({ cols: [hole(5, 1, 2, 3), hole('5', 1, 2, 4)] }, {}, msg(0, 1))
+            await mustRejectNoWrite({ cols: [hole('1', 1, 2, 3), hole(undefined, 1, 2, 4)] }, {}, msg(0, 1))
+            //與每一個已出現之同名孔比對, 不只前一孔
+            await mustRejectNoWrite({ cols: [a, a, hole('canary-Zq9', 1, 2, 4)] }, {}, msg(0, 2))
+        })
+
+        it('the same id at the same x, y, z is written as given', async function() {
+            let { text } = await writeRead([{ cols: [hole('A', 1, 2, 3), hole('A', '1', ' 2 ', 3.0)] }, { cols: [hole('A', 1, 2, 3)] }])
+            assert.deepStrictEqual(namesOf(text), ['A', 'A', 'A'])
+        })
+
+        it('ids are compared per call only', async function() {
+            for (let x of [1, 2]) {
+                let { text } = await writeRead({ cols: [hole('A', x, 2, 3)] })
+                assert.deepStrictEqual(namesOf(text), ['A'])
+            }
+        })
+
+    })
+
     //[②]funProcLayers決定寫出哪些資料, 給了而非函數即拒絕(同dspec之決定資料口徑之opt, 不視為未給而改為不處理分層), 先於任何檔案作業
     describe('opt: a funProcLayers that is given but is not a function is rejected', function() {
 
@@ -749,6 +1218,9 @@ describe('unit-write', function() {
                 [mod((a) => {
                     a[3].HorizonID = 1.5
                 }), `${pre}[3].HorizonID: must be an integer`],
+                [mod((a) => {
+                    a[1].HGUID = '9007199254740992'
+                }), `${pre}[1].HGUID: must be an integer from -9007199254740991 to 9007199254740991`],
                 [mod((a) => {
                     a[1].name = 'a,b'
                 }), `${pre}[1].name: must not contain a comma, a double quote or a control character`],

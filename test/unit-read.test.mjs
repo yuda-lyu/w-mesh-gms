@@ -1,5 +1,7 @@
 import assert from 'assert'
 import fs from 'fs'
+import path from 'path'
+import { spawnSync } from 'child_process'
 import wmg from '../src/WMeshGms.mjs'
 import { mustReject, fixPath, readFix } from './tools/gmsSample.mjs'
 
@@ -149,7 +151,7 @@ describe('unit-read', function() {
             assert.deepStrictEqual(r, want)
         })
 
-        //[現行行為, 1.0.82起, 未列入③]top、bot內多出之id(mat沒有者)不採用, 也不是錯誤(只對mat之每個id要求top與bot有列); 是否收嚴待裁示
+        //[現行行為, 1.0.82起, 未列入③]top、bot內多出之id(mat沒有者)不採用, 也不是錯誤(只對mat之每個id要求top與bot有列); 主控2026-12-28裁示維持
         it('rows of top or bot whose id is not in mat are ignored (not an error)', async function() {
             let r = await readWith({ xyz, top: top + '5, 99, 2, 9, 9, 1, 1\n', bot: bot + '5, 98, 2, 8, 8, 2, 0\n', mat })
             assert.deepStrictEqual(r, expected)
@@ -399,7 +401,8 @@ describe('unit-read', function() {
         let badToken = { empty: '', blank: '   ', dash: '-', NP: 'NP', word: 'canary-Zq9', inf: 'Infinity', big: '1e400', hex: '0x10', nan: 'NaN' }
         let badSpelling = { spaced: '1 2', dsign: '--1', plus: '+', dot: '.', expOnly: '1e', fullwidth: '１２３' } //數字之間有空白、重複符號、只有符號或小數點、缺指數、全形數字
         let badAny = { ...badToken, ...badSpelling }
-        let badInt = { ...badAny, frac: '1.5', unsafe: '9007199254740993' } //K6: 超出安全整數之整數不收
+        let badInt = { ...badAny, frac: '1.5', fracNear: '9007199254740990.9', unsafe: '9007199254740993', unsafeNeg: '-9007199254740992', huge: '1e20' } //K6: 超出安全整數之整數不收; fracNear在範圍內而非整數, 轉換後恰為上限, 訊息不可指為超出範圍
+        let outs = ['unsafe', 'unsafeNeg', 'huge'] //為整數而超出範圍者, 整數欄之訊息指出範圍
 
         //[top、bot]欄: [欄位序, 欄名, 種類, 無效值表]
         let colsTb = [
@@ -425,7 +428,8 @@ describe('unit-read', function() {
                     let text = { top: textTop, bot: textBot, mat: textMat }[fileKey]
                     for (let [label, token] of Object.entries(bads)) {
                         let ov = { [fileKey]: setField(text, 5, col, token) }
-                        let msg = `invalid ${fpName} line 5 column ${name}: must be ${kind}`
+                        let range = kind === 'an integer' && outs.includes(label) ? ' from -9007199254740991 to 9007199254740991' : ''
+                        let msg = `invalid ${fpName} line 5 column ${name}: must be ${kind}${range}`
                         try {
                             await mustReject(() => readWith(ov), msg, token.length >= 3 ? [token] : [])
                         }
@@ -530,6 +534,38 @@ describe('unit-read', function() {
             }
         })
 
+        //四個路徑於進入函數時即轉為絕對路徑, 其後工作目錄改變(此處於讀完第一檔後)不影響其餘各檔(於子行程執行)
+        it('all paths are resolved when the function is called', async function() {
+            let fd = `${dirTmp}/resolve`
+            fs.mkdirSync(`${fd}/a`, { recursive: true })
+            fs.mkdirSync(`${fd}/b`)
+            for (let n of ['xyz.txt', 'top.txt', 'bot.txt', 'mat.txt']) {
+                fs.copyFileSync(fixPath(n), `${fd}/a/${n}`)
+            }
+            let r = spawnSync(process.execPath, ['./test/tools/chdirCase.mjs', 'read', `${fd}/a`, `${fd}/b`], { encoding: 'utf8', windowsHide: true })
+            assert.deepStrictEqual(JSON.parse(r.stdout), { ok: true, message: '', nNodes: golden.nodes.length })
+        })
+
+        //逐一只使一個路徑為相對路徑(絕對路徑不需工作目錄), 訊息須指出該參數
+        it('a working directory that can not be read is reported by code, for each path', async function() {
+            let abs = ['xyz.txt', 'top.txt', 'bot.txt', 'mat.txt'].map((v) => path.resolve(fixPath(v)))
+            for (let [i, name] of ['fpXyz', 'fpTop', 'fpBot', 'fpMat'].entries()) {
+                let fps = abs.map((v, k) => (k === i ? 'canary-Zq9.txt' : v))
+                let orig = process.cwd
+                process.cwd = () => {
+                    throw Object.assign(new Error('uv_cwd canary-Zq9'), { code: 'EACCES' }) //與檔案不存在之ENOENT區分
+                }
+                let p = null
+                try {
+                    p = wmg.readGms(...fps)
+                }
+                finally {
+                    process.cwd = orig
+                }
+                await mustReject(() => p, `can not read ${name} (EACCES)`, ['canary-Zq9'])
+            }
+        })
+
         //錯誤碼只取wsemi getDiagBriefErr之白名單: 無代碼、代碼不在白名單、非Error之拋出值皆為UNKNOWN; 原生訊息(可含路徑)一律不外露
         it('a read error without a known code is reported as UNKNOWN, a known code as itself, never the native message', async function() {
             let a = [fixPath('xyz.txt'), fixPath('top.txt'), fixPath('bot.txt'), fixPath('mat.txt')]
@@ -544,7 +580,7 @@ describe('unit-read', function() {
             for (let [thrown, code] of cases) {
                 let p = null
                 fs.readFileSync = function(fp, ...rest) {
-                    if (fp === a[2]) {
+                    if (path.resolve(fp) === path.resolve(a[2])) {
                         throw thrown
                     }
                     return orig.call(this, fp, ...rest)
