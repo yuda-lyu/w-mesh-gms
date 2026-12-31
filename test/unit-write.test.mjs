@@ -880,6 +880,36 @@ describe('unit-write', function() {
             assert.deepStrictEqual(fs.readdirSync(fd), [])
         })
 
+        it('a target that has become a folder when the file is written is reported by code, the folder is kept', async function() {
+            let fd = fdNew()
+            let fp = path.resolve(`${fd}/out.csv`)
+            let orig = fs.lstatSync
+            let n = 0
+            fs.lstatSync = function(p, ...rest) {
+                if (path.resolve(String(p)) === fp) {
+                    n++
+                    if (n === 1) {
+                        try {
+                            return orig.call(this, p, ...rest) //寫入前之檢查: 尚不存在
+                        }
+                        finally {
+                            fs.mkdirSync(fp) //其後由他方建立同名之資料夾
+                        }
+                    }
+                }
+                return orig.call(this, p, ...rest)
+            }
+            try {
+                await mustReject(() => wmg.writeGms(base(), fp), 'can not write fpOut (EISDIR)', ['out.csv'])
+            }
+            finally {
+                fs.lstatSync = orig
+            }
+            assert.ok(n >= 2, String(n)) //寫入端確曾再查詢
+            assert.deepStrictEqual(fs.readdirSync(fd), ['out.csv']) //沒有暫存檔
+            assert.deepStrictEqual(fs.readdirSync(fp), [])
+        })
+
         //以分隔字元、'.'或'..'結尾者為資料夾之寫法: 不當成去除結尾後之檔名而寫入
         it('a path spelled as a folder is not written as a file', async function() {
             let fd = fdNew()

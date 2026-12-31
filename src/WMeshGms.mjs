@@ -894,10 +894,10 @@ async function writeGms(mnes, fpOut, opt = {}) {
     //整檔取代: 內容先寫入同資料夾之暫存檔, 完整寫完才取代fpOut, 失敗時fpOut維持原狀(原內容或不存在); 上層資料夾於上列檢查後才消失者, 寫入端亦不建立
     let r = fsWriteTextAtomic(fpAbs, ct, { createParent: false, name: 'fpOut' })
     if (r.error) {
-        //fpOut為連結或特殊項目(不經之寫入亦不取代)、Windows不接受之名稱者, 照用wsemi之固定詞彙(不帶輸入值); 上層資料夾不存在或非資料夾者, 同chkFpOut以錯誤碼回報
+        //fpOut為連結或特殊項目(不經之寫入亦不取代)、Windows不接受之名稱者, 照用wsemi之固定詞彙(不帶輸入值); 上層資料夾不存在或非資料夾, 以及fpOut於檢查後才成為資料夾者, 同chkFpOut以錯誤碼回報
         let msg = getErrorMessage(r.error)
         let code = getErrCode(r.error)
-        let b = msg.startsWith('invalid fpOut: ') && code !== 'ENOENT' && code !== 'ENOTDIR'
+        let b = msg.startsWith('invalid fpOut: ') && code !== 'ENOENT' && code !== 'ENOTDIR' && code !== 'EISDIR'
         let err = new Error(b ? msg : `can not write fpOut (${code})`)
 
         //暫存檔無法清除者, 列出殘留之檔供呼叫端清除(只在此屬性內帶路徑, 訊息不帶)

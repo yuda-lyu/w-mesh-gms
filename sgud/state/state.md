@@ -4,9 +4,10 @@
 
 ## 基本
 
-- 套件版本 1.0.99(package.json);wsemi `^1.9.130`;本倉庫內無自有套件依賴本套件.
+- 套件版本 1.0.100(package.json);wsemi `^1.9.132`;本倉庫內無自有套件依賴本套件.
 - 程式:`src/WMeshGms.mjs`(單檔);公開函數 `readGms(fpXyz, fpTop, fpBot, fpMat)`、`writeGms(mnes, fpOut, opt)`,簽章與 1.0.82 相同.
 - 晚於 1.0.99 之修改(mg1812,2026-12-30,外審發現之修正):陣列空格拒絕、輸入與路徑於呼叫當下取定、缺漏孔號改流水號、同名而位置不同之孔號拒絕、孔號之孤立代理碼元拒絕、整數範圍之訊息、`err.leftovers`、寫入端不建立資料夾;文件補 `funProcLayers` 之深度定義、`readGms` 之同步占用、`name` 不讀.見 README〈Breaking changes〉之〈Changes after 1.0.99〉8 項與規則帳本 R-MG-04、06~08、12~14.
+- 晚於 1.0.100 之修改(rl1983,2026-12-31,外審發現之修正):`fpOut` 於檢查後才成為資料夾者,訊息同一開始即為資料夾者(`can not write fpOut (EISDIR)`).見〈Changes after 1.0.100〉與 R-MG-12.
 
 ## 功能現況
 
@@ -16,9 +17,10 @@
 | writeGms:寫 GMS 鑽孔之 CSV 列 | 完成;輸入於呼叫當下全部讀完;數值、孔號(含同一次呼叫內之重複)、mat/type、陣列空格、funProcLayers 回傳值、fpOut 皆檢查,先檢後寫;`opt.funProcLayers` 給了而非函數即拒;整檔取代(原子寫入),失敗時既有檔不變,無法清除之暫存檔列於 `err.leftovers` | R-MG-05~09、12~14 | `test/unit-write.test.mjs` |
 | 合法輸入之結果不變 | 特性測試(真實樣本切片與真實孔位數據,golden 由 1.0.82 產出);孔底列沿用最末層(主控裁示維持);唯一之刻意改變為多組 mnes 且缺孔號者之孔號(R-MG-14) | R-MG-10 | 兩檔之 characterization 組 |
 
-## 驗證(最近一次:2026-12-30)
+## 驗證(最近一次:2026-12-31)
 
-- `npm test`(同 `mocha --parallel "test/*.test.mjs" --timeout 180000`):129 案全綠(`unit-read` 52、`unit-write` 77,pending 0),連跑 5 次無偶發;於另一工作目錄(鏡像根)同為全綠.本輪之測試對改前 src 有 39 案紅;逐項改回 29 項皆至少一案轉紅.
+- `npm test`(同 `mocha --parallel "test/*.test.mjs" --timeout 180000`):130 案全綠(`unit-read` 52、`unit-write` 78,pending 0).rl1983 新增之 1 案對改前 src 為紅,改回舊寫法即轉紅,改動行之機械變異全數被殺.
+- 以下各項為 2026-12-30(mg1812)所做,其後只改上列一處錯誤訊息之判斷,未重做:連跑 5 次無偶發,於另一工作目錄(鏡像根)同為全綠;該輪之測試對改前 src 有 39 案紅,逐項改回 29 項皆至少一案轉紅.
 - 新舊對拍(固定種子,寫出 4,700 組、讀入 2,400 組,有效與無效輸入皆含):輸出位元組、錯誤訊息、`funProcLayers` 之收到內容,除刻意修正之四類外皆相同.
 - golden:以現行 src 重產 `read.expected.json`、`write.expected.json`,皆與夾具逐位相同.
 - 變異檢查(`mutcheck`,基準 HEAD,src 全部改動行):285 項,首輪被殺 271、存活 14、逾時 0;補案後再殺 7,餘 7 項為等價(`get` 之預設值,見處理要點 §6).

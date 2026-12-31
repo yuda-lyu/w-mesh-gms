@@ -203,6 +203,11 @@ test()
 
 ## Breaking changes
 
+Changes after 1.0.100:
+
+1. **`writeGms`: a folder that appears at `fpOut` between the check and the write is reported as `can not write fpOut (EISDIR)`**, the same message as for a folder that is there from the start (before: `invalid fpOut: must be a file or not exist`). The folder is kept and no temporary file is left. What to change: only code that compares the message text.
+
+
 Changes after 1.0.99 (all in `writeGms` unless noted; each item gives the behavior before, the behavior now, and what to change in your code). For valid input that is not listed here, the output is the same as before.
 
 1. **An empty slot of an array is rejected at its own index.** This covers `mnes`, `cols` and `layers`; the result of `funProcLayers` was already checked this way. Before, an empty slot (`[a, , b]`, or an array made longer by its `length`) was skipped, so a borehole or a layer was missing from the file and the call still resolved. Now, for example, `invalid mnes[0].cols[0].layers[1].depthStart: must be a valid number`. An array with a single invalid element is reported at that element as well (before: `must be a non-empty array`). What to change: remove empty slots before the call, for example with `arr.filter(() => true)`.
